@@ -1,9 +1,12 @@
 import requests
 from flask import Flask, Response, abort, request
+from urllib.parse import urlparse
 
 app = Flask(__name__)
 
 ALLOWED_HOST = "downloads.regulations.gov"
+
+FORWARD_HEADERS = ["User-Agent", "Accept", "Accept-Language", "Accept-Encoding", "Referer"]
 
 
 @app.route("/preview")
@@ -12,14 +15,15 @@ def preview_document():
     if not doc_url:
         abort(400, "Missing 'url' query parameter")
 
-    # Only proxy requests to the allowed host
-    from urllib.parse import urlparse
     parsed = urlparse(doc_url)
     if parsed.netloc != ALLOWED_HOST:
         abort(403, f"Only URLs from {ALLOWED_HOST} are allowed")
 
+    # Forward browser headers so CloudFront doesn't block the request
+    proxy_headers = {h: request.headers[h] for h in FORWARD_HEADERS if h in request.headers}
+
     try:
-        upstream = requests.get(doc_url, stream=True, timeout=30)
+        upstream = requests.get(doc_url, headers=proxy_headers, stream=True, timeout=30)
         upstream.raise_for_status()
     except requests.RequestException as e:
         abort(502, f"Failed to fetch document: {e}")
